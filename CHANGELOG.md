@@ -10,7 +10,7 @@ See [docs/_changes.md](docs/_changes.md) for the highlights and the upgrade guid
 
 - CodeIgniter 4.7 / PHP 8.2+ support (for future 2.0.0 release) [\#636](https://github.com/lonnieezell/myth-auth/pull/636) ([manageruz](https://github.com/manageruz))
 
-**Improvements:**
+**Fixed bugs:**
 
 - Denied access now returns 403 Forbidden instead of a misleading 500 Internal Server Error [\#637](https://github.com/lonnieezell/myth-auth/pull/637) ([manageruz](https://github.com/manageruz))
 - Send remember-me cookie changes with redirects [\#638](https://github.com/lonnieezell/myth-auth/pull/638) ([manageruz](https://github.com/manageruz))
