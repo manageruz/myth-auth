@@ -43,8 +43,8 @@ being added.
 
 Called immediately after adding a permission to a user.
 
-**beforeRemovePermissionToUser ($userId, $permissionId)**
+**beforeRemovePermissionFromUser ($userId, $permissionId)**
 
 Called before removing a permission from the user. Returning false from your event action will stop execution.
 
-
+No event is fired after a permission is removed from a user, or when permissions are added to or removed from a group.

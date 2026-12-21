@@ -19,14 +19,20 @@ detected by CodeIgniter.
 Once you have this service, you have full access to all of the methods described below.
 
 ## Configuration
-There is only one configuration option: which Authorization library to use. Myth:Auth only ships one, FlatAuthorization, 
-which implements a Flat RBAC authentication system. You can create new libraries by extending the 
-`Myth\Auth\Authorization\AuthorizeInterface`.
-
-The config value sits in your `Config/Auth.php` configuration file.
+Myth:Auth ships one authorization library, `Myth\Auth\Authorization\FlatAuthorization`, which implements a Flat RBAC 
+system, and the `authorization` service always returns it. To use your own library, create a class that implements 
+`Myth\Auth\Authorization\AuthorizeInterface`, and override the service in your application's 
+**app/Config/Services.php**:
 
 ```php
-	$config['auth.authorize_lib'] = '\Myth\Auth\FlatAuthorization';
+	public static function authorization(bool $getShared = true)
+	{
+		if ($getShared) {
+			return static::getSharedInstance('authorization');
+		}
+
+		return new \App\Authorization\MyAuthorization();
+	}
 ```
 
 # The Library API

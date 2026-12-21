@@ -57,6 +57,16 @@ The `list_groups` command displays all the groups in the database in a neatly or
 
 `list_groups` accepts no arguments.
 
+## List Users
+
+	php spark auth:list_users
+
+The `list_users` command displays the ID, username and email of all users in a neatly ordered table.
+
+### Arguments
+
+`list_users` accepts no arguments.
+
 ## Set Password
 
 	php spark auth:set_password [identity] [password]

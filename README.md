@@ -1,8 +1,9 @@
 # Myth:Auth
 
-[![](https://github.com/lonnieezell/myth-auth/workflows/PHPUnit/badge.svg)](https://github.com/lonnieezell/myth-auth/actions/workflows/phpunit.yml)
-[![](https://github.com/lonnieezell/myth-auth/workflows/PHPStan/badge.svg)](https://github.com/lonnieezell/myth-auth/actions/workflows/phpstan.yml)
-[![](https://github.com/lonnieezell/myth-auth/workflows/Deptrac/badge.svg)](https://github.com/lonnieezell/myth-auth/actions/workflows/deptrac.yml)
+[![PHPUnit](https://github.com/lonnieezell/myth-auth/actions/workflows/phpunit.yml/badge.svg?branch=develop)](https://github.com/lonnieezell/myth-auth/actions/workflows/phpunit.yml)
+[![PHPStan](https://github.com/lonnieezell/myth-auth/actions/workflows/phpstan.yml/badge.svg?branch=develop)](https://github.com/lonnieezell/myth-auth/actions/workflows/phpstan.yml)
+[![Deptrac](https://github.com/lonnieezell/myth-auth/actions/workflows/deptrac.yml/badge.svg?branch=develop)](https://github.com/lonnieezell/myth-auth/actions/workflows/deptrac.yml)
+[![Psalm](https://github.com/lonnieezell/myth-auth/actions/workflows/psalm.yml/badge.svg?branch=develop)](https://github.com/lonnieezell/myth-auth/actions/workflows/psalm.yml)
 [![Coverage Status](https://coveralls.io/repos/github/lonnieezell/myth-auth/badge.svg?branch=develop)](https://coveralls.io/github/lonnieezell/myth-auth?branch=develop)
 
 Flexible, Powerful, Secure auth package for CodeIgniter 4.
@@ -19,8 +20,10 @@ or to CodeIgniter's [Forums](https://forum.codeigniter.com/forumdisplay.php?fid=
 
 ## Requirements
 
-- PHP 7.4+, 8.0+
-- CodeIgniter 4.1+
+- PHP 8.2+ (tested on PHP 8.2, 8.3 and 8.4)
+- CodeIgniter 4.7+
+
+For older versions of PHP or CodeIgniter, use Myth:Auth 1.x.
 
 ## Features
 
@@ -61,7 +64,9 @@ namespace to the `$psr4` array. For example, if you copied it into **app/ThirdPa
 ### Upgrading
 
 Be sure to check the [Changes Docs](https://github.com/lonnieezell/myth-auth/blob/develop/docs/_changes.md)
-for necessary steps to take after upgrading versions.
+for necessary steps to take after upgrading versions. When upgrading from 1.x to 2.0, follow the
+[Upgrading from 1.x to 2.0](https://github.com/lonnieezell/myth-auth/blob/develop/docs/_changes.md#upgrading-from-1x-to-20)
+checklist.
 
 ## Configuration
 
@@ -76,7 +81,7 @@ In your application, perform the following setup:
 
 3. Ensure your database is setup correctly, then run the Auth migrations: 
 ```shell
-    > php spark migrate -all  
+    > php spark migrate --all
 ```
 
 NOTE: This library uses your application's cache settings to reduce database lookups. If you want
@@ -90,7 +95,8 @@ When first installed, Myth:Auth is setup to provide all of the basic authenticat
 for you, including new user registration, login/logout, and forgotten password flows.
 
 "Remember Me" functionality is turned off by default though it can be turned on 
-by setting the `$allowRemembering` variable to be `true` in Config/Auth.php.
+by setting the `$allowRemembering` variable to be `true` in Config/Auth.php. The remember-me cookie
+uses the domain, path, prefix and secure settings from **app/Config/Cookie.php**.
 
 ### Routes
 
@@ -211,7 +217,7 @@ auth filters all pre-load the helper so it is available on any filtered routes.
 
 **has_permission()**
 
-* Function: Ensures that the current user has at least one of the passed in permissions.
+* Function: Checks that the current user has the permission, either directly or through one of their groups.
 * Parameters: Permission ID or name.
 * Returns: `true` or `false`
 
@@ -258,7 +264,7 @@ the list of active collectors:
 If you specify each of your routes within the `app/Config/Routes.php` file, you can restrict access
 to users by group/role or permission with [Controller Filters](https://codeigniter4.github.io/CodeIgniter4/incoming/filters.html).
 
-First, edit `application/Config/Filters.php` and add the following entries to the `aliases` property:
+First, edit **app/Config/Filters.php** and add the following entries to the `aliases` property:
 
 ```php
     'login'      => \Myth\Auth\Filters\LoginFilter::class,
@@ -276,7 +282,7 @@ Restrict routes based on their URI pattern by editing **app/Config/Filters.php**
 `$filters` array, e.g.:
 
 ```php
-public filters = [
+public $filters = [
     'login' => ['before' => ['account/*']],
 ];
 ```
@@ -301,7 +307,10 @@ $routes->get('admin/users', 'UserController::index', ['filter' => 'role:admin,su
 ``` 
 
 The filter can be either `role` or `permission`, which restricts the route by either group or permission. 
-You must add a comma-separated list of groups or permissions to check the logged in user against. 
+You must add a comma-separated list of groups or permissions to check the logged in user against:
+
+- `role:admin,superadmin` lets the user in if they are in **at least one** of the groups;
+- `permission:manage-user,delete-user` lets the user in only if they have **all** of the permissions.
 
 **Restricting Route Groups**
 
@@ -312,6 +321,18 @@ $routes->group('admin', ['filter' => 'role:admin,superadmin'], function($routes)
     ...
 });
 ```
+
+**When access is denied**
+
+A user who is not logged in is sent to the login form. A logged-in user without the required group or
+permission is handled according to the `$silent` setting in **Config/Auth.php**:
+
+- `$silent = false` (default): a `Myth\Auth\Exceptions\PermissionException` is thrown, and CodeIgniter answers
+  with **403 Forbidden**. To show your own page, create **app/Views/errors/html/error_403.php**. CodeIgniter
+  also writes the exception to the log; to keep denied requests out of the log, add `403` to
+  `$ignoreCodes` in **app/Config/Exceptions.php**.
+- `$silent = true`: the user is redirected to the return URL saved in the session (or to `$landingRoute`)
+  with the `Auth.notEnoughPrivilege` error message.
 
 ## Customization
 
