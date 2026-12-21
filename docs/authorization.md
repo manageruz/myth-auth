@@ -22,13 +22,18 @@ Once you have this service, you have full access to all of the methods described
 Myth:Auth ships one authorization library, `Myth\Auth\Authorization\FlatAuthorization`, which implements a Flat RBAC 
 system, and the `authorization` service always returns it. To use your own library, create a class that implements 
 `Myth\Auth\Authorization\AuthorizeInterface`, and override the service in your application's 
-**app/Config/Services.php**:
+**app/Config/Services.php**. Keep the same parameters as `Myth\Auth\Config\Services::authorization()`, because 
+`Myth\Auth\Test\AuthTestTrait` calls the service with them:
 
 ```php
-	public static function authorization(bool $getShared = true)
-	{
+	public static function authorization(
+		?\CodeIgniter\Model $groupModel = null,
+		?\CodeIgniter\Model $permissionModel = null,
+		?\CodeIgniter\Model $userModel = null,
+		bool $getShared = true
+	) {
 		if ($getShared) {
-			return static::getSharedInstance('authorization');
+			return static::getSharedInstance('authorization', $groupModel, $permissionModel, $userModel);
 		}
 
 		return new \App\Authorization\MyAuthorization();
