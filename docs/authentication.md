@@ -23,12 +23,19 @@ from people smarter and more experienced than I am. If you know that I've explai
 me the correct solution, or can point to research that invalidates anything said here, please feel free to drop me a 
 line and correct me. I'll make sure to read through it and try to correct either my docs or the code itself.
 
-## LocalAuthentication Class
+## LocalAuthenticator Class
 
-The included class, `Myth\Auth\Authentication\LocalAuthentication`, together with the `LoginModel` is the power 
-behind the features listed below. If you want to create your own, create a new class that implements the 
-`Myth\Auth\Authentication\AuthenticateInterface`. Then modify `app/Config/App.php` to use the new class. This 
-will be automatically loaded up and readied for any class that uses the [Auth Trait](auth_trait.md).
+The included class, `Myth\Auth\Authentication\LocalAuthenticator`, together with the `LoginModel` is the power 
+behind the features listed below. If you want to create your own, create a new class that implements 
+`Myth\Auth\Authentication\AuthenticatorInterface` (you can extend `AuthenticationBase` for the common parts).
+Then add it to the `$authenticationLibs` array in `app/Config/Auth.php` and request it by its key:
+
+```php
+	$auth = service('authentication', 'myLibrary');
+```
+
+Without a key, `service('authentication')` returns the `local` library. The filters always use it, and so does the
+[Auth Trait](auth_trait.md) unless you change its `$authenticationLib` property.
 
 ## Logging Users In
 
@@ -116,9 +123,9 @@ Once logged in, the current user is stored in memory as a class variable. This c
 ```
 
 ## Logging Out
-You can log a user out by calling the `logout()` method. This will destroy their current session and invalidate the 
-current RememberMe Token. Note this only affects a logout on the current machine. If a user logs out at work, they can 
-remain logged in at home.
+You can log a user out by calling the `logout()` method. This will destroy their current session, delete the 
+remember-me cookie, and remove **all** of the user's remember-me tokens from the database. Other devices are then 
+no longer remembered, but a session that is already open on another device stays valid until it ends.
 
 ```php
 	$auth->logout();
@@ -133,7 +140,7 @@ an INT with the user's id, or NULL.
 ```
 
 ## Remembering Users
-You can have a user be remembered, through the user of cookies, by passing true in as the second parameter to the 
+You can have a user be remembered, through the use of cookies, by passing true in as the second parameter to the 
 `attempt()` method, as described above. But what happens then? I have tried to make the process as secure as possible, 
 and will describe the process here so that you can understand the flow.
 
@@ -145,34 +152,36 @@ No further action is need on your part.
 
 ### Security Flow
 
-- When a user is set to be remembered, a Token is created that consists of a modified version of the user's email and a random 128-character, alpha-numeric string.
-- The Token is saved to a cookie on the user's machine. This will later be used to identify the user when logging in automatically.
-- The Token is then salted, hashed and stored in the database. The original token is then discarded and the system doesn't know anything about it anymore.
-- When logging in automatically, the Token is retrieved from the cookie, salted and hashed and we attempt to find a match in the database.
-- After automatic logins, the old tokens are discarded, both from the cookie and the database, and a new Token is generated and the process continues as described here.
+- When a user is set to be remembered, two random values are created: a *selector* (12 bytes) and a *validator* 
+  (20 bytes), both written as hexadecimal.
+- The `remember` cookie on the user's machine holds `selector:validator`. Its domain, path, prefix and secure flag 
+  come from `app/Config/Cookie.php`; it is always HttpOnly, so JavaScript cannot read it.
+- The `auth_tokens` table stores the selector, a SHA-256 hash of the validator, and an expiry date 
+  (`$rememberLength` seconds from now). The plain validator is never stored.
+- When logging in automatically, the token is found by its selector, and the hash of the validator from the cookie 
+  is compared with the stored hash using `hash_equals()`. An expired token is deleted and does not log anyone in.
+- After each automatic login, the validator is replaced and the expiry date moves forward, so every cookie value 
+  works only once.
 	
 ## Removing All User's Persistent Logins
-To allow a user to remove all login attempts associated with their email address, across all devices they might be 
-logged in as, you can use the `purgeRememberTokens()` method. The only parameter is the email address of the user.
+Logging out already removes all of the user's remember-me tokens, on every device. To do the same without logging 
+the user out (for example, from an admin page), use the `LoginModel`. The only parameter is the user's ID.
 
 ```php
-	$auth->purgeRememberTokens($email);
+	model(\Myth\Auth\Models\LoginModel::class)->purgeRememberTokens($userId);
 ```
 
-## Attaching the User Model
-Before the system can work, you must tell it which model to use when working with Users.
+## Using Another User Model
+The `authentication` service uses `Myth\Auth\Models\UserModel`. To use a different model (for example, one that 
+extends it), pass it to `setUserModel()`:
 
 ```php
-	$auth->useModel( new \Myth\Auth\Models\UserModel() );
+	$auth->setUserModel(model(\App\Models\UserModel::class));
 ```
 
-## Removing All Login Attempts for A User
-If you need to remove all failed login attempts for a user you can use the `purgeLoginAttempts()` method. 
-The only parameter is the email of the user.
-
-```php
-	$auth->purgeLoginAttempts($email);
-```
+## Login Attempts
+Every login attempt, successful or not, is recorded in the `auth_logins` table for auditing. The library does not 
+delete these records; remove old rows with your own query if you need to.
 
 ## User account activation
 
@@ -219,7 +228,9 @@ Specifies the name of the group to which the user will be added during registrat
 ```
 
 ### auth.authenticationLibs
-Specifies the Authorization library that will be used by the Auth Trait. This should include the fully namespaced class name. 
+Lists the authentication libraries that `service('authentication', $key)` can return. The `local` library is the 
+default, and is the one used by the filters and, unless changed, by the Auth Trait. Each value is a fully namespaced 
+class name. 
 
 ```php
 	public $authenticationLibs = [
@@ -321,8 +332,9 @@ You can easily add your own should you need to customize the validation rules.
 ```php
     public $passwordValidators = [
         'Myth\Auth\Authentication\Passwords\CompositionValidator',
+        'Myth\Auth\Authentication\Passwords\NothingPersonalValidator',
         'Myth\Auth\Authentication\Passwords\DictionaryValidator',
-        //'Myth\Auth\Authentication\Passwords\PwnedValidator',
+        // 'Myth\Auth\Authentication\Passwords\PwnedValidator',
     ];
 ```
 
