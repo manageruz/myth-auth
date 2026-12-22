@@ -31,7 +31,7 @@ This is meant to be a one-stop shop for 99% of your web-based authentication nee
 the following primary features: 
 
 - Password-based authentication with remember-me functionality for web apps
-- Flat RBAC per NIST standards, described [here](https://csrc.nist.gov/Projects/Role-Based-Access-Control) and [here](https://pdfs.semanticscholar.org/aeb1/e9676e2d7694f268377fc22bdb510a13fab7.pdf).
+- Flat RBAC per NIST standards, described [here](https://csrc.nist.gov/Projects/Role-Based-Access-Control) and [here](https://csrc.nist.gov/pubs/conference/2000/07/26/nist-model-for-rbac-towards-a-unified-standard/final).
 - All views necessary for login, registration and forgotten password flows.
 - Publish files to the main application via a CLI command for easy customization
 - Debug Toolbar integration
@@ -53,10 +53,8 @@ Should you choose not to use Composer to install, you can clone or download this
 then enable it by editing **app/Config/Autoload.php** and adding the `Myth\Auth`
 namespace to the `$psr4` array. For example, if you copied it into **app/ThirdParty/**:
 ```php
-    $psr4 = [
-        'Config'      => APPPATH . 'Config',
+    public $psr4 = [
         APP_NAMESPACE => APPPATH,
-        'App'         => APPPATH,
         'Myth\Auth'   => APPPATH . 'ThirdParty/myth-auth/src',
     ];
 ```
@@ -86,8 +84,9 @@ In your application, perform the following setup:
 
 NOTE: This library uses your application's cache settings to reduce database lookups. If you want
 to make use of this, simply make sure that your are using a cache engine other than `dummy` and 
-it is properly setup. The `GroupModel` and `PermissionModel` will handle caching and invalidation
-in the background for you.
+it is properly setup. A user's groups and permissions are cached for 300 seconds. The cache is cleared for you when
+the user's groups or personal permissions change, but not when the permissions of a group change. See
+[Caching](docs/authorization.md#caching).
 
 ## Overview
 
@@ -101,23 +100,32 @@ uses the domain, path, prefix and secure settings from **app/Config/Cookie.php**
 ### Routes
 
 Routes are defined in Auth's **Config/Routes.php** file. This file is automatically located by CodeIgniter
-when it is processing the routes. If you would like to customize the routes, you should copy the file
-to the **app/Config** directory, update the namespace, and make your route changes there. You
-may also use the `$reservedRoutes` property of `Config\Auth` to redirect internal route names.
+when it is processing the routes. There are two ways to customize them:
+
+- To change only the addresses, use the `$reservedRoutes` property of `Config\Auth`. Change the values, never the keys.
+- To change anything else (such as the controller), define the route in your own **app/Config/Routes.php**. Routes defined
+  there take priority over the ones from the package. Keep the route names (`login`, `logout`, `register`,
+  `activate-account`, `resend-activate-account`, `forgot` and `reset-password`), because the library uses them:
+
+```php
+$routes->get('login', 'AuthController::login', ['as' => 'login']);
+$routes->post('login', 'AuthController::attemptLogin');
+```
 
 ### Views
 
-Basic views are provided that are based on [Bootstrap 4](https://getbootstrap.com/) for all features.
+Basic views are provided that are based on [Bootstrap 4](https://getbootstrap.com/docs/4.6/getting-started/introduction/) for all features.
 
 You can easily override the views used by editing **Config/Auth.php**, and changing the appropriate
 values within the `$views` variable: 
 
     public $views = [
-        'login'       => 'Myth\Auth\Views\login',
-        'register'    => 'Myth\Auth\Views\register',
-        'forgot'      => 'Myth\Auth\Views\forgot',
-        'reset'       => 'Myth\Auth\Views\reset',
-        'emailForgot' => 'Myth\Auth\Views\emails\forgot',
+        'login'           => 'Myth\Auth\Views\login',
+        'register'        => 'Myth\Auth\Views\register',
+        'forgot'          => 'Myth\Auth\Views\forgot',
+        'reset'           => 'Myth\Auth\Views\reset',
+        'emailForgot'     => 'Myth\Auth\Views\emails\forgot',
+        'emailActivation' => 'Myth\Auth\Views\emails\activation',
     ];
 
 NOTE: If you're not familiar with how views can be namespaced in CodeIgniter, please refer to 
@@ -136,15 +144,15 @@ it will return the "Local Authentication" library, which is the basic password-b
     $authenticate = service('authentication');
 ```
     
-You can specify the library to use as the first argument:
+You can specify the library to use as the first argument. It must be a key of the `$authenticationLibs` array in
+**Config/Auth.php**. Myth:Auth itself only ships `local`:
 ```php
-    $authenticate = service('authentication', 'jwt');
+    $authenticate = service('authentication', 'myLibrary');
 ```
 
 **authorization**
 
-Provides access to any of the authorization libraries that Myth:Auth knows about. By default
-it will return the "Flat" authorization library, which is a Flat RBAC (role-based access control)
+Provides access to the "Flat" authorization library, which is a Flat RBAC (role-based access control)
 as defined by NIST. It provides user-specific permissions as well as group (role) based permissions.
 ```php
     $authorize = service('authorization');
@@ -153,22 +161,27 @@ as defined by NIST. It provides user-specific permissions as well as group (role
 **passwords**
 
 Provides direct access to the Password validation system. This is an expandable system that currently
-supports many of [NIST's latest Digital Identity guidelines](https://pages.nist.gov/800-63-3/). The 
+supports many of [NIST's latest Digital Identity guidelines](https://pages.nist.gov/800-63-4/). The 
 validator comes with a dictionary of over 620,000 common/leaked passwords that can be checked against.
 A handful of variations on the user's email/username are automatically checked against. 
+The second argument, the user, is required:
 ```php
-    $authenticate = service('passwords');
+    $passwords = service('passwords');
+
+    if (! $passwords->check($password, $user)) {
+        echo $passwords->error();
+    }
 ```
 
 Most of the time you should not need to access this library directly, though, as a new Validation rule
 is provided that can be used with the Validation library, `strong_password`. In order to enable this, 
 you must first edit **app/Config/Validation.php** and add the new ruleset to the available rule sets:
 ```php
-     public $ruleSets = [
-        \CodeIgniter\Validation\Rules::class,
-        \CodeIgniter\Validation\FormatRules::class,
-        \CodeIgniter\Validation\FileRules::class,
-        \CodeIgniter\Validation\CreditCardRules::class,
+    public array $ruleSets = [
+        \CodeIgniter\Validation\StrictRules\Rules::class,
+        \CodeIgniter\Validation\StrictRules\FormatRules::class,
+        \CodeIgniter\Validation\StrictRules\FileRules::class,
+        \CodeIgniter\Validation\StrictRules\CreditCardRules::class,
         \Myth\Auth\Authentication\Passwords\ValidationRules::class,
     ];
 ```
@@ -183,12 +196,12 @@ Now you can use `strong_password` in any set of rules for validation:
 
 ## Helper Functions
 
-Myth:Auth comes with its own [Helper](https://codeigniter4.github.io/CodeIgniter4/general/helpers.html) 
+Myth:Auth comes with its own [Helper](https://codeigniter.com/user_guide/general/helpers.html) 
 that includes the following helper functions to ease access to basic features. Be sure to
 load the helper before using these functions: `helper('auth');`
 
-**Hint**: Add `'auth'` to any controller's `$helper` property to have it loaded automatically,
-or the same in **app/Controllers/BaseController.php** to have it globally available. the
+**Hint**: Add `'auth'` to any controller's `$helpers` property to have it loaded automatically,
+or the same in **app/Controllers/BaseController.php** to have it globally available. The
 auth filters all pre-load the helper so it is available on any filtered routes.
 
 **logged_in()**
@@ -212,7 +225,8 @@ auth filters all pre-load the helper so it is available on any filtered routes.
 **in_groups()**
 
 * Function: Ensures that the current user is in at least one of the passed in groups.
-* Parameters: Group IDs or names, as either a single item or an array of items.
+* Parameters: Group IDs or names, as either a single item or an array of items. Names are recommended,
+  see [inGroup()](docs/authorization.md#ingroup).
 * Returns: `true` or `false`
 
 **has_permission()**
@@ -221,10 +235,14 @@ auth filters all pre-load the helper so it is available on any filtered routes.
 * Parameters: Permission ID or name.
 * Returns: `true` or `false`
 
+The same checks can be made in other ways, such as with the services, the filters or the
+[Auth Trait](docs/auth_trait.md). They are compared in the [Authentication](docs/authentication.md) and
+[Authorization](docs/authorization.md) docs.
+
 ## Users
 
-Myth:Auth uses [CodeIgniter Entities](https://codeigniter4.github.io/CodeIgniter4/models/entities.html) 
-for it's User object, and your application must also use that class. This class
+Myth:Auth uses [CodeIgniter Entities](https://codeigniter.com/user_guide/models/entities.html) 
+for its User object. Your application must use that class, or one that extends it. This class
 provides automatic password hashing as well as utility methods for banning/un-banning, password
 reset hash generation, and more. 
 
@@ -251,7 +269,7 @@ the authentication process. To enable the collector, edit **app/Config/Toolbar.p
 the list of active collectors:
 
 ```php
-	public $collectors = [
+	public array $collectors = [
 		\CodeIgniter\Debug\Toolbar\Collectors\Timers::class,
 		\CodeIgniter\Debug\Toolbar\Collectors\Database::class,
         ...
@@ -262,7 +280,7 @@ the list of active collectors:
 ## Restricting by Route
 
 If you specify each of your routes within the `app/Config/Routes.php` file, you can restrict access
-to users by group/role or permission with [Controller Filters](https://codeigniter4.github.io/CodeIgniter4/incoming/filters.html).
+to users by group/role or permission with [Controller Filters](https://codeigniter.com/user_guide/incoming/filters.html).
 
 First, edit **app/Config/Filters.php** and add the following entries to the `aliases` property:
 
@@ -282,14 +300,14 @@ Restrict routes based on their URI pattern by editing **app/Config/Filters.php**
 `$filters` array, e.g.:
 
 ```php
-public $filters = [
+public array $filters = [
     'login' => ['before' => ['account/*']],
 ];
 ```
 
 Or restrict your entire site by adding the `LoginFilter` to the `$globals` array:
 ```php
-    public $globals = [
+    public array $globals = [
         'before' => [
             'honeypot',
             'login',
@@ -302,8 +320,8 @@ Any single route can be restricted by adding the `filter` option to the last par
 methods:
 
 ```php
-$routes->get('admin/users', 'UserController::index', ['filter' => 'permission:manage-user'])
-$routes->get('admin/users', 'UserController::index', ['filter' => 'role:admin,superadmin'])
+$routes->get('admin/users', 'UserController::index', ['filter' => 'permission:manage-user']);
+$routes->get('admin/users', 'UserController::index', ['filter' => 'role:admin,superadmin']);
 ``` 
 
 The filter can be either `role` or `permission`, which restricts the route by either group or permission. 
@@ -322,6 +340,10 @@ $routes->group('admin', ['filter' => 'role:admin,superadmin'], function($routes)
 });
 ```
 
+**Restricting inside a controller**
+
+To protect a controller without touching the routes or the filters, use the [Auth Trait](docs/auth_trait.md).
+
 **When access is denied**
 
 A user who is not logged in is sent to the login form. A logged-in user without the required group or
@@ -338,3 +360,13 @@ permission is handled according to the `$silent` setting in **Config/Auth.php**:
 
 See the [Extending](docs/extending.md) documentation.
 
+## Documentation
+
+- [Authentication](docs/authentication.md)
+- [Authorization](docs/authorization.md)
+- [Auth Trait](docs/auth_trait.md)
+- [CLI Commands](docs/commands.md)
+- [Events](docs/events.md)
+- [Extending](docs/extending.md)
+- [Testing](docs/testing.md)
+- [Changes and upgrading](docs/_changes.md)
