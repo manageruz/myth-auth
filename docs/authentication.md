@@ -35,67 +35,80 @@ Then add it to the `$authenticationLibs` array in `app/Config/Auth.php` and requ
 ```
 
 Without a key, `service('authentication')` returns the `local` library. The filters always use it, and so does the
-[Auth Trait](auth_trait.md) unless you change its `$authenticationLib` property.
+[Auth Trait](auth_trait.md) unless you [change its library](auth_trait.md#using-another-authentication-library).
 
 ## Logging Users In
 
 Use the `attempt()` method to attempt to log users in. The first parameter is an array of credentials to verify the 
-user against. The library does not enforce a specific set of credentials. You are free to use any 
-combination of fields that exist within the `users` table, but typical uses would be either `email` or `username`. 
-You must include a field name `password`, though as it will be verified against the hashed version in the database.
+user against. It must hold the `password`, which will be verified against the hashed version in the database, and 
+exactly one other field that identifies the user. That field must be listed in `$validFields` in `Config/Auth.php`; by 
+default these are `email` and `username`. An `AuthException` is thrown for any other field, or for more than one.
 
 ```php
 	$auth = service('authentication');
 	
 	$credentials = [
-		'email' => $this->request->getPost('email', true),
-		'password' => $this->request->getPost('password', true)
+		'email'    => $this->request->getPost('email'),
+		'password' => $this->request->getPost('password'),
 	];
 	
 	$auth->attempt($credentials);
 ```
 
-The method returns either `true` or `false` depending on the success/failure of the login. Upon an error, you can 
-retrieve the error string by calling the `error()` method.
+The method returns either `true` or `false` depending on the success/failure of the login. Users who are banned or not 
+activated cannot log in. Upon an error, you can retrieve the error string by calling the `error()` method.
 
 ```php
-	if (! $auth->attempt($credentials) )
-	{
-		$this->setMessage($auth->error(), 'danger');
+	if (! $auth->attempt($credentials)) {
+		return redirect()->back()->withInput()->with('error', $auth->error() ?? lang('Auth.badAttempt'));
 	}
 ```
 
 The second parameter is a boolean value that tells whether we should remember the user. See the section on 
-[Remembering Users](#remembering_users) for more details. The system does allow for a user to be remembered on more than 
+[Remembering Users](#remembering-users) for more details. The system does allow for a user to be remembered on more than 
 one device and more than one browser at a time. Which allows them to maintain separate persistent logins at home and 
 work and even on their mobile device simultaneously. 
 
 ```php
 	$auth->attempt($credentials, true);
+
+	return redirect()->to('/')->withCookies();
 ```
 
-Once a user has been successfully logged in a `logged_in` value will be set in the session's userdata.
+A redirect is a new response, so `withCookies()` is needed to send the remember-me cookie with it.
+
+Once a user has been successfully logged in, a `logged_in` value with the user's ID will be set in the session.
+
+### Other Ways to Log In
+
+| Way | When to use it |
+|---|---|
+| The `login` route | The ready-made login form. It does all of the above for you. |
+| `$auth->attempt($credentials, $remember)` | Your own form or controller, with a password. |
+| `$auth->login($user, $remember)` | You already have the `User` entity and have verified the user in some other way. |
+| `$auth->loginByID($id, $remember)` | The same, when you only have the user's ID. Throws a `UserNotFoundException` if there is no such user. |
+
+> **Warning:** `login()` and `loginByID()` do not check the password, or whether the user is banned or activated. 
 
 ## Validating Credentials
 
 If you need to validate a user's credentials without actually logging them in, you can do so with the `validate()`. 
-This is the same method  used by the `attempt()` method so the results will be identical. The first parameter is an 
-array of credentials as described above.
+This is the same method used by `attempt()` to check the credentials, but it does not check whether the user is banned or 
+activated. The first parameter is an array of credentials as described above.
 
 ```php
 	$credentials = [
-		'email' => $this->input->post('email', true),
-		'password' => $this->input->post('password', true)
+		'email'    => $this->request->getPost('email'),
+		'password' => $this->request->getPost('password'),
 	];
 	
-	if ($auth->validate($credentials) ) {...}
+	if ($auth->validate($credentials)) {...}
 ```
 
-By default, the method will return either true or false. However, if you want to have the user object returned to you on successfuly validation, you can pass in true as the second parameter.
+By default, the method will return either true or false. However, if you want to have the user object returned to you on successful validation, you can pass in true as the second parameter.
 
 ```php
-	if (! $user = $auth->validate($credentials) )
-	{
+	if (! $user = $auth->validate($credentials, true)) {
 		...
 	}
 ```
@@ -103,32 +116,48 @@ By default, the method will return either true or false. However, if you want to
 ## Determining If Logged In
 
 You can use the `check()` to check if a user is logged in. As long as a user's session is valid -- it hasn't timed out, 
-and they haven't logged out -- this is the only check needed to do to ensure that a user is validly logged in.
+and they haven't logged out -- this is the only check needed to do to ensure that a user is validly logged in. If there 
+is no session, `check()` also tries to log the user in with their remember-me cookie.
 
 ```php
-	if (! $auth->check() )
-	{
-		$this->session->set('redirect_url', current_url() );
-		return redirect()->route('login');
+	if (! $auth->check()) {
+		session()->set('redirect_url', current_url());
+
+		return redirect()->route('login')->withCookies();
 	}
 ```
+
+If the user has to reset their password, `check()` throws a `RedirectException` that sends them to the reset form. See 
+[Force a password reset](#force-a-password-reset).
+
+There are several ways to do this check:
+
+| Where | How | Remember-me and forced reset |
+|---|---|---|
+| Anywhere | `service('authentication')->check()` | yes |
+| Anywhere, for example in views | `logged_in()` from the [auth helper](../README.md#helper-functions) | yes |
+| Routes | the [`login` filter](../README.md#restricting-by-route), which redirects guests to the login form | yes |
+| Controllers | `$this->restrict()` from the [Auth Trait](auth_trait.md), which redirects guests | yes |
+| View Parser templates | `{+ logged_in +}...{+ /logged_in +}` and `{+ logged_out +}...{+ /logged_out +}` | yes |
+| Anywhere | `service('authentication')->isLoggedIn()` | no, it only looks at the session |
 
 ## Current User
 
 Once logged in, the current user is stored in memory as a class variable. This can be accessed at any time with the 
-`user()` method. There are no parameters. The method will return an array of all of the user's information.
+`user()` method. There are no parameters. The method will return the `User` entity, or `null` if nobody is logged in.
 
 ```php
 	$current_user = $auth->user();
 ```
 
-## Logging Out
-You can log a user out by calling the `logout()` method. This will destroy their current session, delete the 
-remember-me cookie, and remove **all** of the user's remember-me tokens from the database. Other devices are then 
-no longer remembered, but a session that is already open on another device stays valid until it ends.
+`user()` and `id()` only return a user who has already been loaded in this request. Call `check()` first, unless a filter 
+or the Auth Trait has already done so. The helper functions `user()` and `user_id()` call `check()` for you:
 
 ```php
-	$auth->logout();
+	helper('auth');
+
+	$current_user = user();
+	$userId       = user_id();
 ```
 
 ### Current User Id
@@ -139,6 +168,49 @@ an INT with the user's id, or NULL.
 	$userId = $auth->id();
 ```
 
+## Logging Out
+You can log a user out by calling the `logout()` method. This will destroy their current session, delete the 
+remember-me cookie, and remove **all** of the user's remember-me tokens from the database. Other devices are then 
+no longer remembered, but a session that is already open on another device stays valid until it ends.
+
+There are three ways to log out:
+
+**1. The `logout` route.** The package already provides it, so a link is enough:
+
+```php
+	<a href="<?= url_to('logout') ?>">Log out</a>
+```
+
+**2. The authentication service**, in any controller of your own:
+
+```php
+	$auth = service('authentication');
+
+	if ($auth->isLoggedIn() || $auth->check()) {
+		$auth->logout();
+	}
+
+	return redirect()->to('/')->withCookies();
+```
+
+The check before `logout()` matters: it loads the current user. Without a loaded user, `logout()` still clears the session 
+and the cookie, but it cannot remove the tokens from the database and does not trigger the `logout` event. `isLoggedIn()` 
+comes first, so that a user who is forced to reset their password can log out too. `withCookies()` is needed to send the 
+removal of the remember-me cookie with the redirect.
+
+**3. The [Auth Trait](auth_trait.md)**, in a controller that uses it. The trait has no logout method of its own, but it gives 
+you the same service as `$this->authenticate`:
+
+```php
+	$this->setupAuthClasses();
+	$this->authenticate->logout();
+
+	return redirect()->to('/')->withCookies();
+```
+
+`setupAuthClasses()` calls `check()`, so the user is loaded. For the same reason, a user who is forced to reset their 
+password is sent to the reset form instead of being logged out. Use one of the first two ways if you force password resets.
+
 ## Remembering Users
 You can have a user be remembered, through the use of cookies, by passing true in as the second parameter to the 
 `attempt()` method, as described above. But what happens then? I have tried to make the process as secure as possible, 
@@ -148,7 +220,7 @@ If you do NOT want your users to be able to use persistent logins, you can turn 
 along with a number of other settings. See the section on [Configuration](#configuration), below.
 
 If enabled, the remember-me tokens are checked automatically during the LocalAuthenticator's `check()` method. 
-No further action is need on your part. 
+No further action is needed on your part. 
 
 ### Security Flow
 
@@ -171,9 +243,14 @@ the user out (for example, from an admin page), use the `LoginModel`. The only p
 	model(\Myth\Auth\Models\LoginModel::class)->purgeRememberTokens($userId);
 ```
 
+To remove only the expired tokens of all users, call `purgeOldRememberTokens()` on the same model. The library also does 
+this by itself after some of the logins. It does nothing when `$allowRemembering` is `false`.
+
 ## Using Another User Model
-The `authentication` service uses `Myth\Auth\Models\UserModel`. To use a different model (for example, one that 
-extends it), pass it to `setUserModel()`:
+The library uses `Myth\Auth\Models\UserModel`. To use a different model that extends it everywhere (login, registration, 
+password reset and activation), register it with CodeIgniter's Factories. See [Extending](extending.md#models).
+
+To change the model of the `authentication` service only, pass it to `setUserModel()`:
 
 ```php
 	$auth->setUserModel(model(\App\Models\UserModel::class));
@@ -199,6 +276,46 @@ used during registration. We use the `Activator` service for this.
 By default, we provide one type of activator and this is `EmailActivator`. You can also prepare your own activator,
 which will e.g. use an SMS to confirm activation. There are many possibilities.
 
+A user can also be activated without a message:
+
+- in code, with the `activate()` method of the User entity:
+
+```php
+	$user->activate();
+	$userModel->save($user);
+```
+
+- from the command line, with [auth:activate_user](commands.md#activate-user);
+- for everyone, by setting `$requireActivation = null`: users are then active right after they register.
+
+## Changing a password
+
+Set the `password` of the User entity and save it. The entity hashes the password; never store it yourself.
+
+```php
+	$user->password = $newPassword;
+	$userModel->save($user);
+```
+
+This does not check the strength of the password. Check it first, either with the `strong_password` validation rule or with 
+the [passwords service](../README.md#services). From the command line, use [auth:set_password](commands.md#set-password). Users 
+who forgot their password can use the `forgot` route.
+
+## Banning users
+
+A banned user cannot log in with their password. The reason is saved in the `status_message` field.
+
+```php
+	$user->ban('Spam');
+	$userModel->save($user);
+
+	$user->unBan();
+	$userModel->save($user);
+```
+
+`isBanned()` tells whether a user is banned. A ban does not end the sessions that are already open, and does not remove the 
+remember-me tokens. Remove those with [`purgeRememberTokens()`](#removing-all-users-persistent-logins).
+
 ## Force a password reset
 
 If you need to force a user to reset their password, you can use the `forcePasswordReset()` method on the User 
@@ -211,6 +328,8 @@ $user->forcePasswordReset();
 $userModel->save($user);
 ```
 
+Users made with [auth:create_user](commands.md#create-user) have to reset their password as well.
+
 The user is sent to the reset form with their reset token, which is valid for `Config\Auth::$resetTime` seconds.
 Setting a password (for example with `php spark auth:set_password`) clears the token but keeps the forced reset.
 When the token is missing or has expired, the user is logged out and asked to log in again: a new token is only
@@ -218,7 +337,22 @@ made right after they log in with their password, never from just a session or a
 always works, even while a reset is forced. The flag is cleared when the user resets their password.
 
 ## Configuration
-Many aspects of the system can be configured in the `Config/Auth.php` config file. These options are described here. 
+Many aspects of the system can be configured in the `Config/Auth.php` config file. To change them, create your own 
+**app/Config/Auth.php** that extends `Myth\Auth\Config\Auth`, or let `php spark auth:publish` do it. The main options are 
+described here. The others are described in the comments of the config file itself:
+
+| Option | Default | Purpose |
+|---|---|---|
+| `$landingRoute` | `'/'` | Where users go after they log in |
+| `$reservedRoutes` | | The addresses of the package's routes |
+| `$views`, `$viewLayout` | | The views, see [Extending](extending.md#views) |
+| `$personalFields` | `[]` | Extra user fields that are saved at registration and may not be part of the password |
+| `$maxSimilarity` | `50` | How similar (in percent) the password may be to the username; `0` turns the check off |
+| `$minimumPasswordLength` | `8` | Used by `CompositionValidator` |
+| `$silent` | `false` | What the filters do when access is denied, see the [README](../README.md#restricting-by-route) |
+| `$hashAlgorithm` | `PASSWORD_DEFAULT` | The algorithm for `password_hash()` |
+| `$hashMemoryCost`, `$hashTimeCost`, `$hashThreads` | `2048`, `4`, `4` | Only used by the Argon2 algorithms |
+| `$resetTime` | `3600` | How long a password reset token is valid, in seconds |
 
 ### auth.defaultUserGroup
 Specifies the name of the group to which the user will be added during registration. By default, this variable is not set, so users will not be added to any group.
@@ -234,12 +368,12 @@ class name.
 
 ```php
 	public $authenticationLibs = [
-        'local' => LocalAuthenticator::class
+        'local' => 'Myth\Auth\Authentication\LocalAuthenticator',
     ];
 ```
 
 ### auth.validFields
-The names of the fields in the user table that are allowed by used when testing credentials in the `validate()` method. 
+The names of the fields in the user table that are allowed to be used when testing credentials in the `validate()` method. 
 
 ```php
 	public $validFields = [
@@ -327,7 +461,8 @@ Valid range is between 4 - 31.
 ### auth.passwordValidators
 This list holds the validators that will be run when checking that a password is valid. 
 These are run one at a time in succession. 
-You can easily add your own should you need to customize the validation rules.  
+You can easily add your own should you need to customize the validation rules, see 
+[Writing your own validator](#writing-your-own-validator).
 
 ```php
     public $passwordValidators = [
@@ -347,3 +482,34 @@ The default validators that come with Myth:Auth are:
     Because PwnedValidator uses a request to third-party API not everyone may be comfortable with using it. Therefore, this validator is optional and disabled by default. The decision to use it or not is up to you. More information and technical details can be found [here](https://www.troyhunt.com/ive-just-launched-pwned-passwords-version-2/#cloudflareprivacyandkanonymity).
     To use this validator simply remove the commented item in the $passwordValidators array.
     PwnedValidator is a good replacement for the DictionaryValidator and you probably don't have to use both.
+
+#### Writing your own validator
+
+Create a class that implements `ValidatorInterface`. Extend `BaseValidator`, which has the other methods that are needed:
+
+```php
+<?php
+
+namespace App\Validation;
+
+use CodeIgniter\Entity\Entity;
+use Myth\Auth\Authentication\Passwords\BaseValidator;
+use Myth\Auth\Authentication\Passwords\ValidatorInterface;
+
+class DigitValidator extends BaseValidator implements ValidatorInterface
+{
+    public function check(string $password, ?Entity $user = null): bool
+    {
+        if (preg_match('/\d/', $password) === 1) {
+            return true;
+        }
+
+        $this->error      = 'The password must contain a digit.';
+        $this->suggestion = 'Add a number to your password.';
+
+        return false;
+    }
+}
+```
+
+Then add `'App\Validation\DigitValidator'` to `$passwordValidators`.
