@@ -34,8 +34,20 @@ Then add it to the `$authenticationLibs` array in `app/Config/Auth.php` and requ
 	$auth = service('authentication', 'myLibrary');
 ```
 
-Without a key, `service('authentication')` returns the `local` library. The filters always use it, and so does the
+Without a key, the service returns the `local` library. The filters use it, and so does the
 [Auth Trait](auth_trait.md) unless you [change its library](auth_trait.md#using-another-authentication-library).
+
+### Using More Than One Library
+
+> **Warning:** The service is shared, and there is only **one** shared instance per request: the library that was requested
+> first. After that the key is ignored, without any error. For example, the filters load `local`, so a controller behind a
+> filter gets `local` even if it asks for `myLibrary`.
+
+If you use more than one library, ask for an instance that is not shared, and keep it for the rest of the request:
+
+```php
+	$auth = service('authentication', 'myLibrary', null, null, false);
+```
 
 ## Logging Users In
 

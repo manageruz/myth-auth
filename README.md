@@ -151,6 +151,9 @@ You can specify the library to use as the first argument. It must be a key of th
     $authenticate = service('authentication', 'myLibrary');
 ```
 
+The service is shared: the library that is requested first is used for the whole request, also when another key is given
+later. If you use more than one, see [Using More Than One Library](docs/authentication.md#using-more-than-one-library).
+
 **authorization**
 
 Provides access to the "Flat" authorization library, which is a Flat RBAC (role-based access control)
