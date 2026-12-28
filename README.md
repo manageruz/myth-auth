@@ -20,7 +20,7 @@ or to CodeIgniter's [Forums](https://forum.codeigniter.com/forumdisplay.php?fid=
 
 ## Requirements
 
-- PHP 8.2+ (tested on PHP 8.2, 8.3 and 8.4)
+- PHP 8.2+ (tested on PHP 8.2, 8.3, 8.4 and 8.5)
 - CodeIgniter 4.7+
 
 For older versions of PHP or CodeIgniter, use Myth:Auth 1.x.
@@ -102,7 +102,8 @@ uses the domain, path, prefix and secure settings from **app/Config/Cookie.php**
 Routes are defined in Auth's **Config/Routes.php** file. This file is automatically located by CodeIgniter
 when it is processing the routes. There are two ways to customize them:
 
-- To change only the addresses, use the `$reservedRoutes` property of `Config\Auth`. Change the values, never the keys.
+- To change only the addresses, use the `$reservedRoutes` property in your own **app/Config/Auth.php**, for example
+  `public $reservedRoutes = ['login' => 'signin'];`. Change the values, never the keys, and list only the ones you change.
 - To change anything else (such as the controller), define the route in your own **app/Config/Routes.php**. Routes defined
   there take priority over the ones from the package. Keep the route names (`login`, `logout`, `register`,
   `activate-account`, `resend-activate-account`, `forgot` and `reset-password`), because the library uses them:
@@ -117,7 +118,7 @@ $routes->post('login', 'AuthController::attemptLogin');
 Basic views are provided that are based on [Bootstrap 4](https://getbootstrap.com/docs/4.6/getting-started/introduction/) for all features.
 
 You can easily override the views used by editing **Config/Auth.php**, and changing the appropriate
-values within the `$views` variable: 
+values within the `$views` variable. You only need to list the views you change. These are the default values: 
 
     public $views = [
         'login'           => 'Myth\Auth\Views\login',
@@ -247,8 +248,12 @@ provides automatic password hashing as well as utility methods for banning/un-ba
 reset hash generation, and more. 
 
 It also provides a UserModel that should be used as it provides methods needed during the 
-password-reset flow, as well as basic validation rules. You are free to extend this class
-or modify it as needed.
+password-reset flow, as well as basic validation rules. You are free to extend this class.
+To make the library use your own model, set it in **app/Config/Auth.php**:
+```php
+    public $userProvider = 'App\Models\UserModel';
+```
+See [Extending](docs/extending.md#models) for the details and for the other models.
 
 The UserModel can automatically assign a role during user creation. Pass the group name to the 
 `withGroup()` method prior to calling `insert()` or `save()` to create a new user and the user 

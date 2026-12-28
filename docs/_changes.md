@@ -10,7 +10,7 @@ found while testing it on a live site. To upgrade an existing application, follo
 
 Requirements:
 
-- PHP 8.2 or newer (tested on PHP 8.2, 8.3 and 8.4)
+- PHP 8.2 or newer (tested on PHP 8.2, 8.3, 8.4 and 8.5)
 - CodeIgniter 4.7 or newer. Composer will not install 2.0 together with an older CodeIgniter; use 1.x there.
 
 Changed behavior:
@@ -30,18 +30,29 @@ Changed behavior:
 - After logging in, users are no longer sent back to one of the library's own pages (login, register,
   forgot, reset, activation). They go to `$landingRoute` instead. A page saved by the `login` filter, or
   any other previous page, is still used.
+- The names of the library's routes no longer change when you change their addresses in `$reservedRoutes`. The name is
+  always the key, for example `login`; it used to be the same as the address. The `$reservedRoutes` property of
+  `BaseFilter`, the parent of the filters, holds these names.
 
 Enhancements:
 
+- Added `Config\Auth::$userProvider`: the name of the user model that the library uses, see
+  [Extending](extending.md#models). `auth:publish` sets it when you publish both the models and the config file.
+- `$views` and `$reservedRoutes` in your own **app/Config/Auth.php** only need the keys you change. The others keep
+  their default values.
 - Added `PermissionException::forNotEnoughPrivilege()`
 - Added `LoginModel::deleteRememberToken()`
 - Added the `Auth.resetTokenInvalid` language string (English and Russian; other languages show the
   English text until they are translated)
 - Updated the development tools: PHPUnit 11, PHPStan 2, Psalm 6, Rector 2, CodeIgniter DevKit 1.3.
-  The tests run on PHP 8.2, 8.3 and 8.4.
+  The tests run on PHP 8.2, 8.3, 8.4 and 8.5.
 
 Bugs Fixed:
 
+- Some settings in the application's own **app/Config/Auth.php** were ignored on CodeIgniter 4.4 and newer, without any
+  error. This affected the password rules (`$minimumPasswordLength`, `$maxSimilarity`, `$personalFields`,
+  `$passwordValidators`), your own classes in `$requireActivation` and `$activeResetter`, the options in
+  `$userActivators` and `$userResetters`, the views of the emails, `$reservedRoutes`, and `$landingRoute` in the filters.
 - The expiry date of remember-me tokens is now checked. Expired tokens are removed.
 - Changes to the remember-me cookie are now sent with redirects: the cookie is removed after logout and
   when a filter finds an expired token, and a remembered user who opens the login page keeps the renewed cookie.
@@ -61,23 +72,36 @@ There are no database changes, so no new migration needs to be run.
     ```shell
     > composer require myth/auth:^2.0
     ```
-2. Check **app/Config/Cookie.php**: its `domain`, `path`, `prefix` and `secure` settings now apply to the
+2. If you have your own **app/Config/Auth.php**, read through it: **all of its settings now apply**. Settings that were
+   ignored on CodeIgniter 4.4 and newer (see above) start to work, also when they are weaker than the defaults. For
+   example, a `$minimumPasswordLength` below 8 allows shorter passwords, and other values in `$reservedRoutes` change the
+   addresses of the login and registration pages.
+3. If you have your own user model, set its class name in **app/Config/Auth.php**. Without this the library uses its own
+   model:
+    ```php
+    public $userProvider = 'App\Models\UserModel';
+    ```
+4. Check **app/Config/Cookie.php**: its `domain`, `path`, `prefix` and `secure` settings now apply to the
    remember-me cookie.
-3. If you wrote your own password validators, change the signature of `check()` to
+5. If you wrote your own password validators, change the signature of `check()` to
    `check(string $password, ?\CodeIgniter\Entity\Entity $user = null): bool`.
-4. Look for duplicate group and permission names. Until they are unique, saving one of these records will
+6. Look for duplicate group and permission names. Until they are unique, saving one of these records will
    fail validation:
     ```sql
     SELECT name, COUNT(*) FROM auth_groups GROUP BY name HAVING COUNT(*) > 1;
     SELECT name, COUNT(*) FROM auth_permissions GROUP BY name HAVING COUNT(*) > 1;
     ```
-5. If you copied files into your application with `php spark auth:publish` (controller, filters, models,
+7. If you copied files into your application with `php spark auth:publish` (controller, filters, models,
    views, config), those copies do not get the fixes above. Compare them with the new versions, in
-   particular `AuthController` and the filters.
-6. Denied access now answers with 403. If you catch `PermissionException` or rely on the status code, check
+   particular `AuthController` and the filters. If you use your own user model, also replace
+   `model(UserModel::class)` with `model($this->config->userProvider)` in your copy of `AuthController` (five places).
+8. If you changed addresses in `$reservedRoutes`, use the route names in `route_to()`, `url_to()` and
+   `redirect()->route()`: `route_to('login')`, not `route_to('signin')`. If your own filter extends `BaseFilter`, the
+   values of `$this->reservedRoutes` are these names, not addresses.
+9. Denied access now answers with 403. If you catch `PermissionException` or rely on the status code, check
    that code. Optionally, add **app/Views/errors/html/error_403.php** for your own page, and add `403` to
    `$ignoreCodes` in **app/Config/Exceptions.php** to keep denied requests out of the log.
-7. If your application overrides the `Auth` language file, you may add the new `resetTokenInvalid` string.
+10. If your application overrides the `Auth` language file, you may add the new `resetTokenInvalid` string.
 
 ## 1.2.0
 
