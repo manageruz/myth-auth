@@ -142,5 +142,8 @@ The trait uses the `local` library. To use another one from the `$authentication
 	$this->restrict();
 ```
 
+This only works when no other library was loaded earlier in the same request, for example by a filter. See
+[Using More Than One Library](authentication.md#using-more-than-one-library).
+
 Do not declare the property again in the class that uses the trait. PHP does not allow it to have a different default value 
 there.
