@@ -14,6 +14,9 @@ in the CodeIgniter User Guide) but if you need to change code that cannot be ext
 publishing is the easiest way to do it. `publish` will take care of copying the file into
 place and updating namespaces accordingly.
 
+The library only uses a published `UserModel` when it is set as `$userProvider` in **app/Config/Auth.php**. If you publish
+both the models and the config file, this is done for you. See [Extending](extending.md#the-user-model).
+
 ### Arguments
 
 `publish` accepts no arguments.
@@ -34,10 +37,10 @@ password that is not shown, and is marked to reset their password. To let them i
   they log in with it.
 
 `create_user` will prompt for missing fields but can also accept them directly making it easy to batch load users from a
-file, script, or data stream. Users are added through `Myth\Auth\Models\UserModel` and thus are subject to validation rules
-and casts.
+file, script, or data stream. Users are added through the [user model](extending.md#the-user-model) and thus are subject to its
+validation rules and casts.
 
-In code, create a `User` entity and save it with the `UserModel`:
+In code, create a `User` entity and save it with the user model:
 
 ```php
 	$user = new \Myth\Auth\Entities\User([
@@ -47,7 +50,7 @@ In code, create a `User` entity and save it with the `UserModel`:
 	]);
 	$user->activate();
 
-	model(\Myth\Auth\Models\UserModel::class)->insert($user);
+	model(config('Auth')->userProvider)->insert($user);
 ```
 
 ### Arguments

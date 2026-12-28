@@ -55,7 +55,8 @@ particularly useful during Feature Testing.
 **createAuthUser(bool $login = true, array $overrides = []): User**
 
 Creates a new random, activated `User` from the `UserFaker` and any `$overrides` data provided.
-If `$login` is true (default) it will log in the new user. Returns the new `User` entity.
+If `$login` is true (default) it will log in the new user. Returns the new `User` entity, loaded with your own
+[user model](extending.md#the-user-model) if you have set one.
 
 **resetAuthServices()**
 

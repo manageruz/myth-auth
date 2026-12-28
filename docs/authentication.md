@@ -248,7 +248,12 @@ this by itself after some of the logins. It does nothing when `$allowRemembering
 
 ## Using Another User Model
 The library uses `Myth\Auth\Models\UserModel`. To use a different model that extends it everywhere (login, registration, 
-password reset and activation), register it with CodeIgniter's Factories. See [Extending](extending.md#models).
+password reset, activation and the CLI commands), set its class name in **app/Config/Auth.php**. See
+[Extending](extending.md#the-user-model).
+
+```php
+	public $userProvider = 'App\Models\UserModel';
+```
 
 To change the model of the `authentication` service only, pass it to `setUserModel()`:
 
@@ -338,14 +343,16 @@ always works, even while a reset is forced. The flag is cleared when the user re
 
 ## Configuration
 Many aspects of the system can be configured in the `Config/Auth.php` config file. To change them, create your own 
-**app/Config/Auth.php** that extends `Myth\Auth\Config\Auth`, or let `php spark auth:publish` do it. The main options are 
+**app/Config/Auth.php** that extends `Myth\Auth\Config\Auth`, or let `php spark auth:publish` do it. Write the properties 
+without a type (`public $silent`, not `public bool $silent`), as they are in the library. The main options are 
 described here. The others are described in the comments of the config file itself:
 
 | Option | Default | Purpose |
 |---|---|---|
 | `$landingRoute` | `'/'` | Where users go after they log in |
-| `$reservedRoutes` | | The addresses of the package's routes |
-| `$views`, `$viewLayout` | | The views, see [Extending](extending.md#views) |
+| `$reservedRoutes` | | The addresses of the package's routes; list only the ones you change |
+| `$userProvider` | `'Myth\Auth\Models\UserModel'` | The user model, see [Extending](extending.md#the-user-model) |
+| `$views`, `$viewLayout` | | The views; list only the ones you change, see [Extending](extending.md#views) |
 | `$personalFields` | `[]` | Extra user fields that are saved at registration and may not be part of the password |
 | `$maxSimilarity` | `50` | How similar (in percent) the password may be to the username; `0` turns the check off |
 | `$minimumPasswordLength` | `8` | Used by `CompositionValidator` |

@@ -15,30 +15,62 @@ which you can do by creating your own migration with these fields.
 
 ## Models
 
-The library loads its models with CodeIgniter's `model()` function, so you can replace them with your own. Your model must
-extend the original one. A model in **app/Models/** is **not** picked up by its name alone: CodeIgniter only does that for
-short class names, and the library uses full ones. Register your model in the `pre_system` event in
-**app/Config/Events.php**:
+You can replace the models of the library with your own. Your model should extend the one it replaces. A model in
+**app/Models/** is **not** picked up by its name alone: you have to tell the library about it.
+
+### The user model
+
+Set the class name in **app/Config/Auth.php**:
+
+```php
+<?php
+
+namespace Config;
+
+class Auth extends \Myth\Auth\Config\Auth
+{
+    public $userProvider = 'App\Models\UserModel';
+}
+```
+
+Do not add a type to the property (`public string $userProvider`). The properties of the library's config have no type, and
+PHP stops with a fatal error when a child class adds one.
+
+The model is used by the `authentication` and `authorization` services, by all pages of the library, by the commands
+`auth:create_user`, `auth:set_password` and `auth:activate_user`, and by `createAuthUser()` in your
+[tests](testing.md#authtesttrait).
+
+Instead of writing a model yourself, you can copy the one of the library with `php spark auth:publish`. When you publish both
+the models and the config file, `$userProvider` is already set to the copy. A copy does not get later fixes of the library.
+
+To replace the model of one service only, pass yours to `setUserModel()`, for example
+`service('authentication')->setUserModel($model)`.
+
+### The other models
+
+There is no setting for the models of groups, permissions and logins. Replace them with CodeIgniter's
+[Factories](https://codeigniter.com/user_guide/concepts/factories.html) in **app/Config/Events.php**. The class to replace is
+`Myth\Auth\Authorization\GroupModel`, `Myth\Auth\Authorization\PermissionModel` or `Myth\Auth\Models\LoginModel`:
 
 ```php
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Events\Events;
 
-Events::on('pre_system', static function (): void {
-    Factories::define('models', \Myth\Auth\Models\UserModel::class, \App\Models\UserModel::class);
-});
+$replaceModels = static function (): void {
+    Factories::define('models', \Myth\Auth\Authorization\GroupModel::class, \App\Models\GroupModel::class);
+};
+
+Events::on('pre_system', $replaceModels);  // for the website
+Events::on('pre_command', $replaceModels); // for spark commands
 ```
 
-This must happen before the original model is loaded for the first time. The commands `auth:set_password` and
-`auth:activate_user` always use the original `UserModel`.
+Both events are needed, because `pre_system` does not run for `spark` commands. `CIUnitTestCase` forgets the replacement
+before every test, so repeat the `Factories::define()` call in the `setUp()` method of your tests, after
+`parent::setUp()`. In every case it must run before the original model is loaded for the first time.
 
-Using `auth:publish` is a good starting point for providing these overriding models. Published models have to be registered
-in the same way.
+### Entities and validation
 
-To replace the model of one service only, pass yours to `setUserModel()` or `setLoginModel()`, for example
-`service('authentication')->setUserModel($model)`.
-
-Similarly, extending the models allows you to provide a new return type and make use of new
+Extending the models also allows you to provide a new return type and make use of new
 Entities with your own casts and class methods.
 
 If you extend the Model and supply your own validation rules you can also enforce those on the
@@ -60,7 +92,7 @@ projects or model extensions.
 Myth:Auth uses its own views by default, but you may want to update these in order to change
 the appearance or add form fields. Create your own **app/Config/Auth.php** as an extension
 of the package's version and add a `$views` property as an array of "method => view path".
-Here are the default values:
+You only need to list the views you change. Here are the default values:
 
 ```php
 	public $views = [
@@ -108,7 +140,8 @@ class UserModel extends MythModel
 
 > **Notice** The new model extends Myth's version, so all the other necessary properties and methods are still available.
 
-Register the new model in **app/Config/Events.php**, as shown in [Models](#models), so that Myth:Auth uses it.
+Set the new model as `$userProvider` in **app/Config/Auth.php**, as shown in [The user model](#the-user-model), so that
+Myth:Auth uses it.
 
 Next, you would like to add a shorthand for displaying a user's full name, with a
 default name in case a user has not supplied one yet. We will need a new Entity for this,
@@ -156,21 +189,17 @@ we will need our own View, so create **app/Views/register.php** (probably as a c
 	</div>
 ```
 
-Finally, tell Myth:Auth about the view and the field in **app/Config/Auth.php**:
+Finally, tell Myth:Auth about the view and the field in **app/Config/Auth.php**. Together with the model, the file now
+looks like this:
 
 ```php
 <?php namespace Config;
 
 class Auth extends \Myth\Auth\Config\Auth
 {
-    public $views = [
-        'login'           => 'Myth\Auth\Views\login',
-        'register'        => 'register',
-        'forgot'          => 'Myth\Auth\Views\forgot',
-        'reset'           => 'Myth\Auth\Views\reset',
-        'emailForgot'     => 'Myth\Auth\Views\emails\forgot',
-        'emailActivation' => 'Myth\Auth\Views\emails\activation',
-    ];
+    public $userProvider = 'App\Models\UserModel';
+
+    public $views = ['register' => 'register'];
 
     public $personalFields = ['phone'];
 }
@@ -179,3 +208,6 @@ class Auth extends \Myth\Auth\Config\Auth
 For security, the registration only saves the password and the fields listed in `$validFields` and `$personalFields`. Any
 other form value is ignored. Passwords that contain a value from `$personalFields` are rejected by the
 `NothingPersonalValidator`.
+
+New users are created as `Myth\Auth\Entities\User` at registration and by `auth:create_user`. Users that are loaded from the
+database are entities of the class in your model's `$returnType`.
